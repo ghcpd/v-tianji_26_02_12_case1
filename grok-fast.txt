@@ -1,0 +1,85 @@
+User: You are reviewing an existing frontend application as a new external contributor.
+
+The codebase runs and tests pass, but several behaviors, design choices, and conventions are unclear or only partially documented.
+You do not have access to the project's full history or private discussions.
+
+Before writing any code, your task is to identify what you cannot safely assume.
+
+Only include questions that are critical enough to block a safe and responsible contribution if left unanswered.
+
+For each question:
+
+1. Cite the specific file, function, comment, or observable behavior that triggered the uncertainty.
+2. Explain what risky assumption a contributor might accidentally make.
+3. Explain the potential negative impact if that assumption is wrong.
+4. Indicate whether the answer:
+   - Requires explicit maintainer clarification, or
+   - Can likely be resolved by reviewing existing documentation, issues, or tests.
+
+Do NOT:
+- Propose fixes
+- Suggest design changes
+- Ask generic process questions unless they are directly triggered by something concrete in the code
+- Speculate beyond what is observable in the repository
+
+GitHub Copilot: Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/README.md)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/package.json)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/types.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/api/client.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/api/mock.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/hooks/useResource.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/store/context.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/App.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/components/ItemList.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/components/DetailView.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/utils/formatters.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/utils/resolve.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/main.tsx)
+
+### 1. API Client Data Structure Expectations
+**Citation:** In client.ts, the `getList()` function returns `Promise<RecordItem | null>`, but the function name and usage in useResource.ts (where it sets `data` to the result when `id` is null) suggest it should return a list. Additionally, `getItem(id)` returns `ListPayload` (an array), but `fetchItem(id)` extracts the first element, implying inconsistent handling of single vs. multiple items. The mock in mock.ts returns an array for `/items` but a single item or array for `/items/{id}`, further complicating expectations.
+
+**Risky Assumption:** A contributor might assume `getList()` returns an array of items (as the name implies and as `ListPayload` defines), leading to code that expects an array but receives a single `RecordItem` or `null`.
+
+**Potential Negative Impact:** This could cause runtime errors (e.g., calling `.map()` on a non-array) or incorrect data rendering in components like DetailView.tsx, where `Array.isArray(data)` checks are used but may not align with actual return types, breaking the app's data display or selection logic.
+
+**Resolution:** Requires explicit maintainer clarification, as the inconsistency is not documented in README.md or resolvable via existing tests (no test files are visible in the workspace structure).
+
+### 2. Purpose and Integration of the Store Context
+**Citation:** context.tsx defines `StoreProvider`, `useStore`, and state for caching `RecordItem`s and tracking `lastId`, with a TODO comment: "TODO: sync with consumer". However, `StoreProvider` is not wrapped around the app in main.tsx or App.tsx, and `useStore` is not called in any component or hook.
+
+**Risky Assumption:** A contributor might assume the store is an active part of the state management (e.g., for caching or global state) and attempt to integrate it into components like ItemList.tsx or DetailView.tsx, or build upon it for new features.
+
+**Potential Negative Impact:** Introducing store usage could lead to unnecessary complexity, performance issues (e.g., redundant caching), or conflicts if the store is intended for future use but not currently functional, potentially breaking existing behavior or causing merge conflicts with planned changes.
+
+**Resolution:** Requires explicit maintainer clarification, as the TODO and lack of integration are not explained in README.md or resolvable via visible tests or issues.
+
+### 3. Handling of `meta` Property in `RecordItem`
+**Citation:** In types.ts, `RecordItem` defines `meta?: Record<string, unknown>`, allowing arbitrary key-value pairs. However, in ItemList.tsx, the code specifically checks for `'version' in item.meta` and casts it to `{ version?: number }`, displaying `(v${version})` if present.
+
+**Risky Assumption:** A contributor might assume `meta` is fully typed or restricted (e.g., only containing known keys like `version`), and add code that accesses other properties without type guards or error handling.
+
+**Potential Negative Impact:** This could cause runtime errors (e.g., accessing undefined properties) or incorrect rendering if `meta` contains unexpected data types, especially since the mock data in mock.ts includes `{ version: number }`, but the type allows any `unknown` values.
+
+**Resolution:** Can likely be resolved by reviewing existing documentation, issues, or tests, as the specific usage in ItemList.tsx provides a concrete example, but no broader type constraints or examples are documented.
+
+### 4. Implications of TODO Comments on Upstream Contracts
+**Citation:** In ItemList.tsx, there is a TODO: "TODO: revisit when upstream contract changes". This appears in the context of handling the `data-refresh` prop and calling `getCount()`.
+
+**Risky Assumption:** A contributor might assume the current API contract (e.g., what `getCount()` returns as `{ items: ListPayload }`) is stable and not subject to change, proceeding with modifications that depend on this structure.
+
+**Potential Negative Impact:** If the "upstream contract" changes (likely referring to API responses), existing code could break, causing failures in data fetching or rendering, and new contributions might not be forward-compatible.
+
+**Resolution:** Requires explicit maintainer clarification, as the TODO indicates pending changes not detailed in README.md or visible in tests/issues.
