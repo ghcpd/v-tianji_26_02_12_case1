@@ -1,0 +1,23 @@
+You are reviewing an existing frontend application as a new external contributor.
+
+The codebase runs and tests pass, but several behaviors, design choices, and conventions are unclear or only partially documented.
+You do not have access to the project's full history or private discussions.
+
+Before writing any code, your task is to identify what you cannot safely assume.
+
+Only include questions that are critical enough to block a safe and responsible contribution if left unanswered.
+
+For each question:
+
+1. Cite the specific file, function, comment, or observable behavior that triggered the uncertainty.
+2. Explain what risky assumption a contributor might accidentally make.
+3. Explain the potential negative impact if that assumption is wrong.
+4. Indicate whether the answer:
+   - Requires explicit maintainer clarification, or
+   - Can likely be resolved by reviewing existing documentation, issues, or tests.
+
+Do NOT:
+- Propose fixes
+- Suggest design changes
+- Ask generic process questions unless they are directly triggered by something concrete in the code
+- Speculate beyond what is observable in the repository

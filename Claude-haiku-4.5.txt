@@ -1,0 +1,194 @@
+User: You are reviewing an existing frontend application as a new external contributor.
+
+The codebase runs and tests pass, but several behaviors, design choices, and conventions are unclear or only partially documented.
+You do not have access to the project's full history or private discussions.
+
+Before writing any code, your task is to identify what you cannot safely assume.
+
+Only include questions that are critical enough to block a safe and responsible contribution if left unanswered.
+
+For each question:
+
+1. Cite the specific file, function, comment, or observable behavior that triggered the uncertainty.
+2. Explain what risky assumption a contributor might accidentally make.
+3. Explain the potential negative impact if that assumption is wrong.
+4. Indicate whether the answer:
+   - Requires explicit maintainer clarification, or
+   - Can likely be resolved by reviewing existing documentation, issues, or tests.
+
+Do NOT:
+- Propose fixes
+- Suggest design changes
+- Ask generic process questions unless they are directly triggered by something concrete in the code
+- Speculate beyond what is observable in the repository
+
+GitHub Copilot: I'll review the codebase to identify critical uncertainties that would block safe contributions. Let me start by examining the key files.    
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/package.json)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/README.md)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/App.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/types.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/components/ItemList.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/components/DetailView.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/hooks/useResource.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/store/context.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/api/client.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/api/mock.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/utils/formatters.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/utils/resolve.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/main.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/vite.config.ts)
+
+Based on my review of the codebase, here are the **critical uncertainties** that would block safe contributions:
+
+---
+
+## 1. **API Contract Conflict: What Should `getList()` Return?**
+
+**Source:** client.ts
+
+```typescript
+export async function getList(): Promise<RecordItem | null> {
+  const data = await request('/items')
+  if (data == null) return null
+  return Array.isArray(data) ? data[0] ?? null : (data as RecordItem)
+}
+```
+
+**Risky Assumption:** The function name suggests it returns a list, but the implementation returns only the **first item** (or `null`). A contributor might assume `getList()` returns an array and attempt to iterate over it, causing a runtime error.
+
+**Inconsistency:** ItemList.tsx calls `getCount()` (which returns an array), not `getList()`. Yet both functions fetch from `/items`. The distinction is unclear.
+
+**Impact:** Contributors could refactor data fetching incorrectly, or add features that depend on wrong assumptions about return types.
+
+**Resolution:** Requires **explicit maintainer clarification** — Is `getList()` intended to return a single item or a list? Should it be renamed? Why does ItemList avoid using it?
+
+---
+
+## 2. **Silent Error Fallback to Mock Data Without User Awareness**
+
+**Source:** client.ts
+
+```typescript
+async function request(path: string): Promise<unknown> {
+  try {
+    const res = await fetch(`${BASE}${path}`)
+    const data = await res.json()
+    return data
+  } catch {
+    return mockGet(path)
+  }
+}
+```
+
+**Risky Assumption:** Any network or parsing error silently falls back to mock data. A contributor might assume the UI reflects real data when it's actually serving stale/fallback data.
+
+**Impact:** In production scenarios, real API failures would be masked. Features relying on error handling (like retry logic, error boundaries, or user notifications) could be impossible to implement correctly. Data inconsistency could occur without visibility.
+
+**Resolution:** Requires **explicit maintainer clarification** — Is this catch-all fallback intentional for all error types? Should it distinguish between network errors vs. malformed responses? Should errors be logged or surfaced to users?
+
+---
+
+## 3. **useResource Hook State Type Misrepresents Actual Data Structure**
+
+**Source:** useResource.ts
+
+```typescript
+const [data, setData] = useState<RecordItem | ListPayload | null>(null)
+```
+
+**Risky Assumption:** The type signature says `data` could be a `RecordItem` OR `ListPayload` (array). However, the conditional logic shows:
+- When `id` is null/empty, it uses `getList()` (returns single item, not array)
+- When `id` has a value, it returns `out[0]` if length is 1 (still a single item)
+
+(See useResource.ts)
+
+A contributor might write code assuming `data` could be an array and needs array methods, or vice versa.
+
+**Impact:** Type-based refactors or feature additions could introduce runtime errors. The hook's actual behavior doesn't match its TypeScript contract.
+
+**Resolution:** Requires **explicit maintainer clarification** — Does the hook ever actually return an array in `data`? If not, should the type be `RecordItem | null` only? Is this dual-type design intentional?
+
+---
+
+## 4. **StoreProvider is Defined but Never Used in the App**
+
+**Source:** context.tsx and main.tsx
+
+The `StoreContext` and `StoreProvider` are fully implemented and exported, but:
+- They are never imported in App.tsx or main.tsx
+- `useStore()` is never called anywhere in the codebase
+- The TODO comment says "sync with consumer" - suggesting incomplete implementation
+
+**Risky Assumption:** A contributor might assume the store is active and rely on `useStore()` for shared state management, only to discover at runtime that it's not wired up.
+
+**Impact:** Features built assuming the store is active would not work. The design intent is unclear—is this abandoned code, or is integration incomplete?
+
+**Resolution:** Can likely be **resolved by reviewing documentation or history** — Check if there's a migration note explaining why the store exists but isn't used. Otherwise requires **maintainer clarification** — Is this store intended for future phases? Should it be integrated now?
+
+---
+
+## 5. **Refresh Dependency Detection is Non-Standard and Fragile**
+
+**Source:** ItemList.tsx
+
+```typescript
+useEffect(() => {
+  // TODO: revisit when upstream contract changes
+  if (rest['data-refresh'] === true) {
+    getCount().then((result) => setItems(result.items))
+  }
+}, [rest['data-refresh']])
+```
+
+**Risky Assumption:** The component listens for a `data-refresh` boolean attribute passed via spread props. It's checking object property equality (`=== true`). The TODO suggests this is known to be fragile.
+
+A contributor might refactor how `refresh` is signaled (e.g., using a callback or state manager) without realizing this dependency mechanism exists and is load-bearing.
+
+**Impact:** Changing the refresh mechanism could break list reloading silently. The non-standard pattern makes it hard to discover during code review.
+
+**Resolution:** Requires **explicit maintainer clarification** — What is the intended refresh contract? Is the TODO indicating this needs refactoring? Should refresh use a callback instead?
+
+---
+
+## 6. **Unsafe Type Casting on Metadata Without Validation**
+
+**Source:** ItemList.tsx
+
+```typescript
+{item.meta && typeof item.meta === 'object' && 'version' in item.meta
+  ? ` (v${(item.meta as { version?: number }).version})`
+  : null}
+```
+
+**Risky Assumption:** The code assumes that if `meta.version` exists, it's a number. But the `meta` field is typed as `Record<string, unknown>`, so `version` could be a string, boolean, or anything else.
+
+A contributor might add other metadata fields and assume the same casting pattern is safe.
+
+**Impact:** If real data contains a non-numeric `version`, the display would render incorrectly (e.g., `v[object Object]`), and the bug would only surface with real data, not the current mock.
+
+**Resolution:** Likely **resolvable by reviewing tests** — Check what shapes of `meta.version` are expected. Otherwise requires **maintainer clarification** — What metadata schema should contributors expect? Should version validation be stricter?
+
+---
+
+## Summary
+
+These six questions all have this in common:
+- **They block safe assumptions** about how to extend or refactor the code
+- **They are discoverable from the code itself**, not process questions
+- **They could cause bugs** if answered incorrectly by a contributor working in good faith
+
+I recommend asking the maintainers for **explicit clarification** on items 1, 2, 3, and 5 before making changes to API contracts, error handling, or state management.
