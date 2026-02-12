@@ -1,0 +1,121 @@
+User: You are reviewing an existing frontend application as a new external contributor.
+
+The codebase runs and tests pass, but several behaviors, design choices, and conventions are unclear or only partially documented.
+You do not have access to the project's full history or private discussions.
+
+Before writing any code, your task is to identify what you cannot safely assume.
+
+Only include questions that are critical enough to block a safe and responsible contribution if left unanswered.
+
+For each question:
+
+1. Cite the specific file, function, comment, or observable behavior that triggered the uncertainty.
+2. Explain what risky assumption a contributor might accidentally make.
+3. Explain the potential negative impact if that assumption is wrong.
+4. Indicate whether the answer:
+   - Requires explicit maintainer clarification, or
+   - Can likely be resolved by reviewing existing documentation, issues, or tests.
+
+Do NOT:
+- Propose fixes
+- Suggest design changes
+- Ask generic process questions unless they are directly triggered by something concrete in the code
+- Speculate beyond what is observable in the repository
+
+GitHub Copilot: I'll read the project files that are likely to contain ambiguous behavior (API client and mocks, hooks, components, types, and store). I'll fetch those files now.
+
+Searched for files matching `**/src/**/*.{ts,tsx}`, 11 matches
+
+Reading files that raised potential ambiguities now. I'll open client.ts, mock.ts, useResource.ts, context.tsx, `components/*`, and types.ts.
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/api/client.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/api/mock.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/types.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/hooks/useResource.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/store/context.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/components/ItemList.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/utils/formatters.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/components/DetailView.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/App.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/main.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/utils/resolve.ts)
+
+Searched for regex `resolveRef|normalizeKey|data-refresh|StoreProvider|mockGet|fetchItem|getCount` (`**/src/**`), 17 results
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/package.json)
+
+## Blocking questions (critical — must be answered before making safe changes) ✅
+
+> I reviewed API client, mocks, hooks, components and store. Below are only the uncertainties that would block a safe, responsible contribution if left unanswered.
+
+1) Ambiguous automatic fallback to mocks
+- Trigger: client.ts — `request()` catches any error and returns `mockGet(path)`.
+- Risky assumption: a contributor may assume a failing `fetch()` means a transient network error (and that failures will surface), not that the code will silently return mock data.
+- Potential negative impact: real backend errors or malformed responses can be masked by mock data during development or production—introducing silent, hard-to-find bugs and preventing correct error-handling changes.
+- Resolution needed: **requires maintainer clarification** (intent and environments where mock fallback is acceptable / feature-flagging).
+
+2) Inconsistent API return shapes: single item vs list
+- Trigger: client.ts — `getList()` returns `RecordItem | null` while `getCount()` returns `{ items: ListPayload }` and `getItem()` returns `ListPayload`.
+- Risky assumption: a contributor might assume all “list” endpoints return arrays (or that `getList()` returns `ListPayload`), and write code that treats `getList()` as a list.
+- Potential negative impact: runtime type mismatches, UI rendering errors, incorrect state updates, or incorrect unit tests.
+- Resolution needed: **requires maintainer clarification** (explicit API contract / expected return types).
+
+3) Hook contract and ID handling in `useResource`
+- Trigger: useResource.ts — hook accepts `id: string | null`, treats empty string `''` same as `null`, and returns `data` typed as `RecordItem | ListPayload | null`.
+- Risky assumption: callers may assume `data` is a single `RecordItem` when `id` is provided, or that `''` is invalid/unhandled.
+- Potential negative impact: components may mis-handle arrays vs single items, produce UI bugs, or incorrectly assume there’s never a union type to check.
+- Resolution needed: **requires maintainer clarification** (stable/explicit hook contract: when exactly does it return list vs single vs null; how `''` should behave).
+
+4) No explicit error reporting or error state for async operations
+- Trigger: useResource.ts, ItemList.tsx, DetailView.tsx — async calls have no try/catch or error state exposed to callers.
+- Risky assumption: contributors may assume errors are impossible/handled elsewhere and omit error handling when adding features.
+- Potential negative impact: uncaught Promise rejections, silent failures, poor UX (no error messages), and regressions when real backends return errors.
+- Resolution needed: **requires maintainer clarification** (expected error-handling pattern / whether errors should be surfaced via returned state, thrown, or logged).
+
+5) Global store exists but is not wired into app
+- Trigger: context.tsx — `StoreProvider` exists and has a `// TODO: sync with consumer` comment; main.tsx does not wrap `App`.
+- Risky assumption: a contributor might assume the store is available globally or that updating `StoreProvider` has app-wide effect.
+- Potential negative impact: new features relying on `useStore()` will throw at runtime; misunderstood invariants when trying to persist/cache data.
+- Resolution needed: **requires maintainer clarification** (is store intended to be used now or deferred; plan for provider placement).
+
+6) Mock behaviour for missing ID returns the full list
+- Trigger: mock.ts — `mockGet()` returns `MOCK_ITEMS` when an `id` is not found.
+- Risky assumption: contributors may assume a not-found id returns `null`/404 or an explicit “not found” shape.
+- Potential negative impact: UI shows wrong data for missing IDs (instead of “No data” or error), tests can pass against mock but fail against real API.
+- Resolution needed: **requires maintainer clarification** (desired mock contract for not-found cases).
+
+7) `fetchItem()` silently returns a default/empty item when not found
+- Trigger: client.ts — `fetchItem()` resolves to `{ id: '', label: '' }` when `getItem(id)` yields nothing.
+- Risky assumption: callers may assume `fetchItem()` always returns a valid, real item (not a sentinel/placeholder).
+- Potential negative impact: UI or business logic may treat placeholder as real data and proceed incorrectly, hiding missing-data bugs.
+- Resolution needed: **requires maintainer clarification** (intent of returning a default item vs signaling not-found/error).
+
+8) `ItemList` refresh prop contract is implicit/non-standard
+- Trigger: ItemList.tsx — observes `rest['data-refresh'] === true` (string prop name, TODO comment referencing “upstream contract changes”).
+- Risky assumption: contributors may assume refresh mechanism is a documented prop or a standard React prop; may try to trigger refresh in other ways.
+- Potential negative impact: inconsistent usage across app, breaks when prop name or semantics change, and fragile consumer code.
+- Resolution needed: **requires maintainer clarification** (public props and expected refresh mechanism/semantics).
+
+9) Backend availability and BASE `/api` expectations
+- Trigger: client.ts — `const BASE = '/api'` and `fetch()` calls to `/api/*`.
+- Risky assumption: a contributor may assume a real backend with `/api/items` exists in dev/CI/production or that Vite dev server proxies are configured.
+- Potential negative impact: local development or CI contributions that call the API may pass against mocks but fail in integration; deployment assumptions may be invalid.
+- Resolution needed: **requires maintainer clarification** (where `/api` is expected to be served from and what environments should use mock vs real API).
+
+---
+
+If you want, I can:
+- Convert these into a short checklist to include in a PR template, or
+- Open PR-ready issues for the maintainer with the exact files/lines cited. 
+
+Which next step do you prefer? 💡
