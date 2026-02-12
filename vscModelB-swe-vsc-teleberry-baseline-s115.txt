@@ -1,0 +1,105 @@
+User: You are reviewing an existing frontend application as a new external contributor.
+
+The codebase runs and tests pass, but several behaviors, design choices, and conventions are unclear or only partially documented.
+You do not have access to the project's full history or private discussions.
+
+Before writing any code, your task is to identify what you cannot safely assume.
+
+Only include questions that are critical enough to block a safe and responsible contribution if left unanswered.
+
+For each question:
+
+1. Cite the specific file, function, comment, or observable behavior that triggered the uncertainty.
+2. Explain what risky assumption a contributor might accidentally make.
+3. Explain the potential negative impact if that assumption is wrong.
+4. Indicate whether the answer:
+   - Requires explicit maintainer clarification, or
+   - Can likely be resolved by reviewing existing documentation, issues, or tests.
+
+Do NOT:
+- Propose fixes
+- Suggest design changes
+- Ask generic process questions unless they are directly triggered by something concrete in the code
+- Speculate beyond what is observable in the repository
+
+GitHub Copilot: I'll read key source files (`api/client.ts`, `api/mock.ts`, `hooks/useResource.ts`, `store/context.tsx`, `components/ItemList.tsx`, `components/DetailView.tsx`, and `App.tsx`) to find behaviors that trigger uncertainties. I'll fetch each file now.
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/api/client.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/api/mock.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/hooks/useResource.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/store/context.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/components/ItemList.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/components/DetailView.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/App.tsx)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/types.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/src/utils/formatters.ts)
+
+Read [](file:///c%3A/Users/v-tianji/Desktop/ghcpd/v-tianji_26_02_12_case1/package.json)
+
+## Blocking questions (must be answered before making safe changes) ✅
+
+1. API return-shape inconsistency: `getItem` / `getList` / `getCount`
+   - Trigger: client.ts — `getItem` returns `ListPayload` (array), `getList` returns a `RecordItem | null` (picks the first item), and `getCount` returns `{ items: ListPayload }`.
+   - Risky assumption: A contributor may assume these functions all return the same logical shape (e.g., `getList` returns the full list).
+   - Negative impact: Buggy code or runtime errors when consuming these helpers (wrong indexing, null deref, stale/misrendered UI) and incorrect upstream behavior when implementing new features or tests.
+   - Resolution: Requires explicit maintainer clarification (intended API contract and naming semantics).
+
+2. Silent fallback to mock data on any fetch error
+   - Trigger: client.ts — `request` catches all errors and returns `mockGet(path)` inside the catch (no error propagation or logging).
+   - Risky assumption: A contributor might assume network or server errors surface (throw or return error status) and be handled, not silently replaced by mock data.
+   - Negative impact: Production behavior could unintentionally use mock data, hiding real API failures and causing hard-to-diagnose bugs and incorrect tests.
+   - Resolution: Requires explicit maintainer clarification (is the mock fallback dev-only? when should it be used?).
+
+3. `mockGet` returns full list for unknown id (instead of null/404)
+   - Trigger: mock.ts — when id lookup fails `return item ?? MOCK_ITEMS`.
+   - Risky assumption: A contributor may assume a missing resource returns `null`/404 rather than the whole list.
+   - Negative impact: Missing items will appear as present (or UI will show first/other items), hiding data problems and leading to incorrect UI state or incorrect test coverage.
+   - Resolution: Requires explicit maintainer clarification (intended mock semantics for not-found).
+
+4. No status-code checks or error semantics for `fetch` responses
+   - Trigger: client.ts — `const data = await res.json()` is used without checking `res.ok` or status.
+   - Risky assumption: Developers may assume `request` only returns parsed successful payloads (or that non-2xx results are handled specially).
+   - Negative impact: Server error responses with JSON error bodies will be treated as successful data; 404/500 cases are indistinguishable and may break UI logic or test assumptions.
+   - Resolution: Can likely be resolved by reviewing existing docs/tests if they exist, otherwise needs maintainer clarification to document API error contract.
+
+5. `useResource` treats empty string as "list" (id === null || id === '')
+   - Trigger: useResource.ts — check `if (id === null || id === '') { const out = await getList() ... }`.
+   - Risky assumption: Contributor may assume empty string is either invalid or a valid id; code currently treats `''` as "fetch list".
+   - Negative impact: Passing `''` as an id (accidentally or via bindings) will fetch the list instead of an item, causing wrong UI state and subtle bugs.
+   - Resolution: Requires maintainer clarification (is `''` explicitly intended to mean "no id"?).
+
+6. No cancellation/ordering guard in `useResource` (possible stale-response race)
+   - Trigger: useResource.ts — `load` calls async `getItem/getList` without cancellation or sequence guards; `useEffect` calls `load` on id change.
+   - Risky assumption: A contributor might assume the latest request always wins.
+   - Negative impact: If id changes quickly, an earlier request could resolve later and overwrite state with the wrong item (showing wrong details).
+   - Resolution: Requires maintainer clarification (is request cancellation or sequence ordering required?), since this impacts correctness of fetch changes.
+
+7. Hyphenated prop API for `ItemList` (`data-refresh`)
+   - Trigger: ItemList.tsx — component reads `rest['data-refresh'] === true`; App.tsx passes `data-refresh={refreshFlag}`.
+   - Risky assumption: Contributors may assume idiomatic prop naming like `dataRefresh` or `refresh` (hyphenated prop names are uncommon) and will add/change props that won't work.
+   - Negative impact: New code that tries to trigger refresh using `dataRefresh` will silently fail and the list won't update.
+   - Resolution: Requires maintainer clarification (intended public prop names and their usage).
+
+8. `StoreContext` semantics are unspecified (`cache`, `lastId`, TODO)
+   - Trigger: context.tsx — store shape has `cache: Map<string, RecordItem>` and `lastId: string | null`, plus `// TODO: sync with consumer` comment, but no consumers use it.
+   - Risky assumption: A contributor might design caching, invalidation, or persistence based on guessed semantics (what `lastId` means, lifecycle expectations).
+   - Negative impact: Incorrect cache usage could produce stale or inconsistent UI, or conflicting store behavior across components.
+   - Resolution: Requires maintainer clarification (intended responsibilities, invariants, and usage examples).
+
+9. `getCount` name vs behavior mismatch
+   - Trigger: client.ts — function named `getCount` but returns `{ items: ListPayload }` (the full list).
+   - Risky assumption: A contributor may expect `getCount` to return a numeric count, not the list.
+   - Negative impact: Misuse when implementing listing/pagination logic (e.g., using it to get a count will be wrong).
+   - Resolution: Requires maintainer clarification (intended return value and naming conventions).
+
+---
+
+If you’d like, I can run a quick grep to find any tests or docs that might already clarify some of these contract questions (and mark which ones are resolvable by docs vs require a maintainer answer).
